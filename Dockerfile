@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 # the builder always runs on the build host's platform and cross-compiles for the target platform
 FROM --platform=$BUILDPLATFORM docker.io/golang:${GO_VERSION} AS builder
 ARG GOPROXY
