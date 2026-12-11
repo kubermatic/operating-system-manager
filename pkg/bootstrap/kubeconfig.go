@@ -17,6 +17,7 @@ limitations under the License.
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -78,9 +79,8 @@ func New(client ctrlruntimeclient.Client, kubeconfigProvider KubeconfigProvider,
 
 func (b *Bootstrap) CreateBootstrapKubeconfig(ctx context.Context, name string) (*clientcmdapi.Config, string, error) {
 	var (
-		token   string
-		err     error
-		updated bool
+		token string
+		err   error
 	)
 
 	if b.bootstrapTokenServiceAccountName != nil {
@@ -89,7 +89,7 @@ func (b *Bootstrap) CreateBootstrapKubeconfig(ctx context.Context, name string) 
 			return nil, "", fmt.Errorf("failed to get token from ServiceAccount %s/%s: %w", b.bootstrapTokenServiceAccountName.Namespace, b.bootstrapTokenServiceAccountName.Name, err)
 		}
 	} else {
-		token, updated, err = b.createBootstrapToken(ctx, name)
+		token, err = b.createBootstrapToken(ctx, name)
 		if err != nil {
 			return nil, "", fmt.Errorf("failed to create bootstrap token: %w", err)
 		}
@@ -125,22 +125,20 @@ func (b *Bootstrap) CreateBootstrapKubeconfig(ctx context.Context, name string) 
 		return nil, "", err
 	}
 
-	// We check here if the token expiration time has been updated to decide whether we need to generate a new token and
-	// updated the secret with the new token. If the expiration time has been updated, then nothing to be done.
-	if updated {
+	// The kubeconfig depends not only on the token but also on cluster-info (CA, API server URL) and the API server
+	// override, so update the secret whenever its content differs from the freshly generated one.
+	if bytes.Equal(bootstrapConfig.Data["kubeconfig"], []byte(configString)) {
 		return outConfig, bootstrapConfigName, nil
 	}
 
 	bootstrapConfig.Data = map[string][]byte{
 		"kubeconfig": []byte(configString),
 	}
-
-	err = b.client.Update(ctx, bootstrapConfig)
-	if err != nil {
-		return nil, "", err
+	if err := b.client.Update(ctx, bootstrapConfig); err != nil {
+		return nil, "", fmt.Errorf("failed to update bootstrap kubeconfig secret %s/%s: %w", CloudInitNamespace, bootstrapConfigName, err)
 	}
 
-	return outConfig, bootstrapConfigName, err
+	return outConfig, bootstrapConfigName, nil
 }
 
 func (b *Bootstrap) generateKubeconfig(ctx context.Context, token string) (*clientcmdapi.Config, error) {
@@ -219,18 +217,18 @@ func (b *Bootstrap) getTokenFromServiceAccount(ctx context.Context, name types.N
 	return "", errors.New("no serviceAccountSecret found")
 }
 
-func (b *Bootstrap) createBootstrapToken(ctx context.Context, name string) (string, bool, error) {
+func (b *Bootstrap) createBootstrapToken(ctx context.Context, name string) (string, error) {
 	existingSecret, err := b.getSecretIfExists(ctx, name)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if existingSecret != nil {
 		token, err := b.updateSecretExpirationAndGetToken(ctx, existingSecret)
 		if err != nil {
-			return "", false, fmt.Errorf("failed to update bootstrap token: %w", err)
+			return "", fmt.Errorf("failed to update bootstrap token: %w", err)
 		}
 
-		return token, true, nil
+		return token, nil
 	}
 
 	tokenID := rand.String(6)
@@ -255,10 +253,10 @@ func (b *Bootstrap) createBootstrapToken(ctx context.Context, name string) (stri
 	}
 
 	if err := b.client.Create(ctx, &secret); err != nil {
-		return "", false, fmt.Errorf("failed to create bootstrap token secret: %w", err)
+		return "", fmt.Errorf("failed to create bootstrap token secret: %w", err)
 	}
 
-	return fmt.Sprintf(tokenFormatter, tokenID, tokenSecret), false, nil
+	return fmt.Sprintf(tokenFormatter, tokenID, tokenSecret), nil
 }
 
 func (b *Bootstrap) updateSecretExpirationAndGetToken(ctx context.Context, secret *corev1.Secret) (string, error) {
