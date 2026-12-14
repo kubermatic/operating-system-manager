@@ -32,9 +32,10 @@ spec:
             <<EOF | tee -a /etc/environment\nNO_PROXY=http://test-no-proxy.com\nno_proxy=http://test-no-proxy.com\nEOF\n\nsudo
             mkdir -p /etc/apt/apt.conf.d\ncat <<EOF | sudo tee /etc/apt/apt.conf.d/proxy.conf\nAcquire::https::Proxy
             \"http://test-http-proxy.com\";\nAcquire::http::Proxy \"http://test-http-proxy.com\";\nEOF\n\nsource
-            /etc/environment\n\nexport DEBIAN_FRONTEND=noninteractive\napt update
-            && apt install -y curl jq\ncurl -s -k -v --header 'Authorization: Bearer
-            top-secret'\thttps://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/ubuntu-aws-kube-system-provisioning-config
+            /etc/environment\n\nif [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run
+            --point preBootstrap; fi\n\nexport DEBIAN_FRONTEND=noninteractive\napt
+            update && apt install -y curl jq\ncurl -s -k -v --header 'Authorization:
+            Bearer top-secret'\thttps://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/ubuntu-aws-kube-system-provisioning-config
             | jq '.data[\"cloud-config\"]' -r| base64 -d > /etc/cloud/cloud.cfg.d/ubuntu-aws-kube-system-provisioning-config.cfg\ncloud-init
             clean\n\nCLOUD_INIT_VERSION=$(cloud-init --version | awk '{print $2}')\n#
             Compare the semver values of cloud-init versions to determine the correct
@@ -141,6 +142,7 @@ spec:
           data: |
             #!/bin/bash
             set -xeuo pipefail
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preProvisioning; fi
             if systemctl is-active ufw; then systemctl stop ufw; fi
             systemctl mask ufw
             systemctl restart systemd-modules-load.service
@@ -172,6 +174,8 @@ spec:
               socat \
               util-linux \
               ipvsadm
+
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterPackages; fi
 
             opt_bin=/opt/bin
             usr_local_bin=/usr/local/bin
@@ -248,12 +252,16 @@ spec:
             systemctl daemon-reload
             systemctl enable --now containerd
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterContainerRuntime; fi
+
             # set kubelet nodeip environment variable
             /opt/bin/setup_net_env.sh
             curl -s -k -v --header 'Authorization: Bearer top-secret' https://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/kube-system-ubuntu-aws-kubelet-bootstrap-config | jq '.data["kubeconfig"]' -r| base64 -d > /etc/kubernetes/bootstrap-kubelet.conf
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point beforeKubeletStart; fi
             systemctl enable --now kubelet
             systemctl enable --now kubelet-healthcheck.timer
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point postProvisioning; fi
             systemctl disable setup.service
           encoding: b64
       path: /opt/bin/setup

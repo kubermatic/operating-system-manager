@@ -38,3 +38,9 @@ beforeOSMSetup=$(nowms)
 
 source hack/ci/setup-osm-in-kind.sh
 pushElapsed kind_osm_setup_duration_milliseconds $beforeOSMSetup
+
+echodate "Testing OperatingSystemProfileExtensions"
+TEST_NAME="Test OperatingSystemProfileExtensions"
+beforeOSPETest=$(nowms)
+./hack/ci/test-ospe.sh
+pushElapsed ospe_e2e_duration_milliseconds $beforeOSPETest

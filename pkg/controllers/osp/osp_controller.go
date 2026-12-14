@@ -134,6 +134,11 @@ func (r *Reconciler) reconcileOSP(ctx context.Context, name string) error {
 func ospReconciler(name string, source *v1alpha1.OperatingSystemProfile) reconciling.NamedOperatingSystemProfileReconcilerFactory {
 	return func() (string, reconciling.OperatingSystemProfileReconciler) {
 		return name, func(osp *v1alpha1.OperatingSystemProfile) (*v1alpha1.OperatingSystemProfile, error) {
+			if osp.Labels == nil {
+				osp.Labels = map[string]string{}
+			}
+			osp.Labels[v1alpha1.DefaultOSPLabel] = "true"
+
 			// only attempt an update if our OSP is newer
 			if osp.Spec.Version != source.Spec.Version {
 				osp.Spec = source.Spec

@@ -37,6 +37,7 @@ import (
 	"k8c.io/operating-system-manager/pkg/containerruntime"
 	"k8c.io/operating-system-manager/pkg/controllers/osc"
 	"k8c.io/operating-system-manager/pkg/controllers/osp"
+	"k8c.io/operating-system-manager/pkg/controllers/ospe"
 	osmv1alpha1 "k8c.io/operating-system-manager/pkg/crd/osm/v1alpha1"
 	"k8c.io/operating-system-manager/pkg/generator"
 	osmlog "k8c.io/operating-system-manager/pkg/log"
@@ -72,6 +73,7 @@ type options struct {
 	kubeconfig              string
 	kubeletFeatureGates     string
 	disableDefaultOSPs      bool
+	enableOSPExtensions     bool
 
 	healthProbeAddress       string
 	metricsAddress           string
@@ -124,6 +126,7 @@ func main() {
 	flag.StringVar(&opt.pauseImage, "pause-image", "", "pause image to use in Kubelet.")
 	flag.StringVar(&opt.initialTaints, "initial-taints", "", "taints to use when creating the node.")
 	flag.BoolVar(&opt.disableDefaultOSPs, "disable-default-osps", false, "disable the creation of the default osps and only rely on custom osps.")
+	flag.BoolVar(&opt.enableOSPExtensions, "enable-osp-extensions", true, "run the controller that generates OSPs from OperatingSystemProfileExtensions.")
 
 	flag.StringVar(&opt.kubeletFeatureGates, "node-kubelet-feature-gates", "RotateKubeletServerCertificate=true", "Feature gates to set on the kubelet")
 	flag.StringVar(&opt.nodeHTTPProxy, "node-http-proxy", "", "If set, it configures the 'HTTP_PROXY' & 'HTTPS_PROXY' environment variable on the nodes.")
@@ -293,6 +296,13 @@ func main() {
 	// Setup OSP controller
 	if err := osp.Add(mgr, log, opt.namespace, opt.workerCount, opt.disableDefaultOSPs); err != nil {
 		log.Fatal(err)
+	}
+
+	// Setup OSP extension controller
+	if opt.enableOSPExtensions {
+		if err := ospe.Add(context.Background(), mgr, log, workerClient, opt.namespace, opt.workerCount); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	// Setup OSC controller

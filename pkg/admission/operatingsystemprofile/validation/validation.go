@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -27,6 +28,7 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlruntime "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -73,6 +75,9 @@ func (h *AdmissionHandler) Handle(_ context.Context, req webhook.AdmissionReques
 			return admission.Errored(http.StatusBadRequest, fmt.Errorf("error occurred while decoding osp: %w", err))
 		}
 		err := h.validateOperatingSystemProfile(osp)
+		if err == nil {
+			err = validateReservedName(osp)
+		}
 		if err != nil {
 			return webhook.Denied(fmt.Sprintf("operatingSystemProfile validation request %s denied: %v", req.UID, err))
 		}
@@ -88,6 +93,11 @@ func (h *AdmissionHandler) Handle(_ context.Context, req webhook.AdmissionReques
 }
 
 func (h *AdmissionHandler) validateOperatingSystemProfile(osp *osmv1alpha1.OperatingSystemProfile) error {
+	return ValidateOperatingSystemProfile(osp)
+}
+
+// ValidateOperatingSystemProfile runs the checks the webhook applies to every created or updated OSP.
+func ValidateOperatingSystemProfile(osp *osmv1alpha1.OperatingSystemProfile) error {
 	// Validate that Operating Systems other than Flatcar are not declaring units.
 	if osp.Spec.OSName == osmv1alpha1.OperatingSystemFlatcar {
 		return nil
@@ -98,6 +108,19 @@ func (h *AdmissionHandler) validateOperatingSystemProfile(osp *osmv1alpha1.Opera
 	}
 
 	return nil
+}
+
+// validateReservedName keeps hand-made OSPs from taking a name an OperatingSystemProfileExtension generates.
+// The extension controller always creates its OSPs with itself as controller owner.
+func validateReservedName(osp *osmv1alpha1.OperatingSystemProfile) error {
+	if !strings.HasPrefix(osp.Name, osmv1alpha1.GeneratedOSPNamePrefix) {
+		return nil
+	}
+	owner := metav1.GetControllerOf(osp)
+	if owner != nil && owner.Kind == osmv1alpha1.OperatingSystemProfileExtensionKindName && owner.APIVersion == osmv1alpha1.SchemeGroupVersion.String() {
+		return nil
+	}
+	return fmt.Errorf("the name prefix %q is reserved for OperatingSystemProfiles generated from OperatingSystemProfileExtensions", osmv1alpha1.GeneratedOSPNamePrefix)
 }
 
 func (h *AdmissionHandler) validateUpdate(osp, oldOSP *osmv1alpha1.OperatingSystemProfile) error {
