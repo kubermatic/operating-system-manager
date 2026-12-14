@@ -50,6 +50,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&OperatingSystemProfileList{},
 		&OperatingSystemConfig{},
 		&OperatingSystemConfigList{},
+		&OperatingSystemProfileExtension{},
+		&OperatingSystemProfileExtensionList{},
 	)
 
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
