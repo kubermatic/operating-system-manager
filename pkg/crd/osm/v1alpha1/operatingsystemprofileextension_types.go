@@ -153,7 +153,7 @@ type Hook struct {
 	// +kubebuilder:validation:MinItems=1
 	Commands []string `json:"commands"`
 
-	// TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 60).
+	// TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
 	// Defaults are applied when rendering, because they differ per hook point.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
