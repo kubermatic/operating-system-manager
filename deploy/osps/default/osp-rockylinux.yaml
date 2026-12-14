@@ -83,6 +83,8 @@ spec:
               {{- /* Configure proxy as the first step to ensure that all the phases of provisioning respect the proxy environment. */}}
               {{- template "configureProxyScript" }}
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preBootstrap; fi
+
               yum install -y curl jq
 
               curl -s -k -v --header 'Authorization: Bearer {{ .Token }}' {{ .ServerURL }}/api/v1/namespaces/cloud-init-settings/secrets/{{ .SecretName }} | jq '.data["cloud-config"]' -r| base64 -d > /etc/cloud/cloud.cfg.d/{{ .SecretName }}.cfg
@@ -379,6 +381,7 @@ spec:
             data: |
               #!/bin/bash
               set -xeuo pipefail
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preProvisioning; fi
 
               setenforce 0 || true
 
@@ -429,9 +432,13 @@ spec:
               systemctl enable --now qemu-guest-agent
               {{ end }}
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterPackages; fi
+
               {{- template "safeDownloadBinariesScript" }}
 
               {{- template "containerRuntimeInstallation" }}
+
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterContainerRuntime; fi
 
               DEFAULT_IFC_NAME=$(ip -o route get 1  | grep -oP "dev \K\S+")
               IFC_CFG_FILE=/etc/sysconfig/network-scripts/ifcfg-$DEFAULT_IFC_NAME
@@ -455,8 +462,10 @@ spec:
               {{- /* fetch kubelet bootstrapping kubeconfig */}}
               curl -s -k -v --header 'Authorization: Bearer {{ .Token }}' {{ .ServerURL }}/api/v1/namespaces/cloud-init-settings/secrets/{{ .BootstrapKubeconfigSecretName }} | jq '.data["kubeconfig"]' -r| base64 -d > /etc/kubernetes/bootstrap-kubelet.conf
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point beforeKubeletStart; fi
               systemctl enable --now kubelet
               systemctl enable --now kubelet-healthcheck.timer
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point postProvisioning; fi
               systemctl disable setup.service
 
       - path: /etc/systemd/system/kubelet.service
