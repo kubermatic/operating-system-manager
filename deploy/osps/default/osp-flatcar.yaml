@@ -204,6 +204,8 @@ spec:
               {{- /* Configure proxy as the first step to ensure that all the phases of provisioning respect the proxy environment. */}}
               {{- template "configureProxyScript" }}
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preBootstrap; fi
+
               curl -s -k -v --header 'Authorization: Bearer {{ .Token }}'	{{ .ServerURL }}/api/v1/namespaces/cloud-init-settings/secrets/{{ .SecretName }} | jq '.data["cloud-config"]' -r| base64 -d > /usr/share/oem/config.ign
 
               touch /boot/flatcar/first_boot
@@ -561,8 +563,11 @@ spec:
             data: |
               #!/bin/bash
               set -xeuo pipefail
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preProvisioning; fi
 
               {{- template "configureHostCABundle" }}
+
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterPackages; fi
 
               {{- if not .FlatcarConfig.DisableAutoUpdate }}
               cat << EOF | tee /etc/polkit-1/rules.d/60-noreboot_norestart.rules
@@ -606,6 +611,8 @@ spec:
               systemctl restart containerd
               {{- end }}
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterContainerRuntime; fi
+
               {{- /* Creates iscsi InitiatorName on Nutanix machines for CSI driver to attach volumes */}}
               {{- if eq .CloudProviderName "nutanix" }}
               systemctl start iscsi-init.service
@@ -626,8 +633,10 @@ spec:
               {{- /* fetch kubelet bootstrapping kubeconfig */}}
               curl -s -k -v --header 'Authorization: Bearer {{ .Token }}' {{ .ServerURL }}/api/v1/namespaces/cloud-init-settings/secrets/{{ .BootstrapKubeconfigSecretName }} | jq '.data["kubeconfig"]' -r| base64 -d > /etc/kubernetes/bootstrap-kubelet.conf
 
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point beforeKubeletStart; fi
               systemctl enable --now kubelet
               systemctl enable --now kubelet-healthcheck.timer
+              if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point postProvisioning; fi
               systemctl disable setup.service
 
       - path: /etc/kubernetes/pki/ca.crt

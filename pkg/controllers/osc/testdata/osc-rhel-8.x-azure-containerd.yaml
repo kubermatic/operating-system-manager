@@ -47,6 +47,8 @@ spec:
 
             source /etc/environment
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preBootstrap; fi
+
             yum install -y curl jq
 
             curl -s -k -v --header 'Authorization: Bearer top-secret' https://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/osp-rhel-azure-kube-system-provisioning-config | jq '.data["cloud-config"]' -r| base64 -d > /etc/cloud/cloud.cfg.d/osp-rhel-azure-kube-system-provisioning-config.cfg
@@ -181,6 +183,7 @@ spec:
           data: |
             #!/bin/bash
             set -xeuo pipefail
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preProvisioning; fi
 
             setenforce 0 || true
             systemctl restart systemd-modules-load.service
@@ -206,6 +209,8 @@ spec:
               ipvsadm
 
             systemctl disable --now firewalld || true
+
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterPackages; fi
 
             opt_bin=/opt/bin
             usr_local_bin=/usr/local/bin
@@ -278,6 +283,8 @@ spec:
             systemctl daemon-reload
             systemctl enable --now containerd
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterContainerRuntime; fi
+
             DEFAULT_IFC_NAME=$(ip -o route get 1  | grep -oP "dev \K\S+")
             IFC_CFG_FILE=/etc/sysconfig/network-scripts/ifcfg-$DEFAULT_IFC_NAME
             # Enable IPv6 and DHCPv6 on the default interface
@@ -297,8 +304,10 @@ spec:
 
             curl -s -k -v --header 'Authorization: Bearer top-secret' https://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/kube-system-osp-rhel-azure-kubelet-bootstrap-config | jq '.data["kubeconfig"]' -r| base64 -d > /etc/kubernetes/bootstrap-kubelet.conf
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point beforeKubeletStart; fi
             systemctl enable --now kubelet
             systemctl enable --now kubelet-healthcheck.timer
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point postProvisioning; fi
             systemctl disable setup.service
           encoding: b64
       path: /opt/bin/setup

@@ -64,6 +64,7 @@ spec:
                 description: |-
                   BaseRef is the OperatingSystemProfile to extend, in the namespace of the extension.
                   OSM only acts on extensions in the namespace it manages its OSPs in.
+                  Only default OSPs created by OSM that carry the hook call sites can be extended.
                 properties:
                   name:
                     default: ""
@@ -79,8 +80,10 @@ spec:
                 x-kubernetes-validations:
                 - message: baseRef is immutable
                   rule: self == oldSelf
-                - message: baseRef.name is required
-                  rule: self.name != ''
+                - message: 'baseRef.name must be a default OSP: osp-amzn2, osp-flatcar,
+                    osp-rhel, osp-rockylinux or osp-ubuntu'
+                  rule: self.name in ['osp-amzn2', 'osp-flatcar', 'osp-rhel', 'osp-rockylinux',
+                    'osp-ubuntu']
               files:
                 description: Files are added to the given phase. A path that exists
                   in the base is an error.
@@ -128,6 +131,9 @@ spec:
                   - content
                   - path
                   type: object
+                  x-kubernetes-validations:
+                  - message: content.inline is required
+                    rule: has(self.content) && has(self.content.inline)
                 type: array
                 x-kubernetes-list-map-keys:
                 - path
@@ -135,9 +141,10 @@ spec:
                 x-kubernetes-validations:
                 - message: path is reserved for OSM
                   rule: self.all(f, !(f.path in ['/usr/local/share/ca-certificates/custom.crt',
-                    '/etc/pki/ca-trust/source/anchors/custom.crt', '/etc/pki/ca-trust/source/whitelist/custom.crt',
-                    '/opt/bin/ospe-run', '/etc/systemd/system/kubelet.service.d/99-ospe-hooks.conf'])
-                    && !f.path.startsWith('/opt/ospe/'))
+                    '/etc/pki/ca-trust/source/anchors/custom.crt', '/etc/ssl/certs/custom.pem',
+                    '/etc/pki/ca-trust/source/whitelist/custom.crt', '/opt/bin/ospe-run',
+                    '/etc/systemd/system/kubelet.service.d/99-ospe-hooks.conf']) &&
+                    !f.path.startsWith('/opt/ospe/'))
               hooks:
                 description: Hooks run commands at fixed points of the node's first
                   boot, and on every kubelet start.
@@ -248,8 +255,9 @@ spec:
                     - commands
                     type: object
                   preKubelet:
-                    description: PreKubelet runs on every kubelet start, after the
-                      base's own ExecStartPre steps.
+                    description: |-
+                      PreKubelet runs on every kubelet start, after the base's own ExecStartPre steps. It counts against the
+                      kubelet's 90 s start timeout, so its timeout is capped at 30 s and failures are retried by systemd.
                     properties:
                       commands:
                         description: Commands are the lines of the hook script.
@@ -269,8 +277,8 @@ spec:
                     - commands
                     type: object
                     x-kubernetes-validations:
-                    - message: preKubelet timeoutSeconds must be at most 60
-                      rule: '!has(self.timeoutSeconds) || self.timeoutSeconds <= 60'
+                    - message: preKubelet timeoutSeconds must be at most 30
+                      rule: '!has(self.timeoutSeconds) || self.timeoutSeconds <= 30'
                   preProvisioning:
                     description: PreProvisioning runs once at the start of /opt/bin/setup.
                     properties:

@@ -1,0 +1,70 @@
+# Copyright 2026 The Operating System Manager contributors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Used by hack/ci/test-ospe.sh.
+apiVersion: operatingsystemmanager.k8c.io/v1alpha1
+kind: OperatingSystemProfileExtension
+metadata:
+  name: ospe-e2e
+  namespace: kube-system
+spec:
+  baseRef:
+    name: osp-ubuntu
+  files:
+    - path: /etc/ospe-e2e/bootstrap.txt
+      phase: bootstrap
+      permissions: 644
+      content:
+        inline:
+          data: |
+            literal: {{ .KubeVersion }}
+  hooks:
+    afterPackages:
+      commands:
+        - echo afterPackages
+    afterContainerRuntime:
+      timeoutSeconds: 120
+      commands:
+        - crictl inspecti -o go-template --template '{{.status.id}}' registry.k8s.io/pause:3.10
+    preKubelet:
+      commands:
+        - "true"
+---
+# Never scaled up; it only makes the OSC controller render the generated OSP.
+apiVersion: cluster.k8s.io/v1alpha1
+kind: MachineDeployment
+metadata:
+  name: ospe-e2e
+  namespace: kube-system
+  annotations:
+    k8c.io/operating-system-profile: ospe-ospe-e2e
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      name: ospe-e2e
+  template:
+    metadata:
+      labels:
+        name: ospe-e2e
+    spec:
+      providerSpec:
+        value:
+          cloudProvider: hetzner
+          cloudProviderSpec: {}
+          operatingSystem: ubuntu
+          operatingSystemSpec: {}
+          sshPublicKeys: []
+      versions:
+        kubelet: 1.33.1

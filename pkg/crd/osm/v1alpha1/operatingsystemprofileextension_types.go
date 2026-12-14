@@ -36,6 +36,7 @@ const (
 	// ExtensionConditionReady reports whether the generated OSP reflects the current extension and base.
 	ExtensionConditionReady = "Ready"
 
+	// ExtensionReasonGenerated: the generated OSP is up to date. The other reasons explain Ready=False.
 	ExtensionReasonGenerated         = "Generated"
 	ExtensionReasonBaseNotFound      = "BaseNotFound"
 	ExtensionReasonHookUnitNotFound  = "HookUnitNotFound"
@@ -44,6 +45,7 @@ const (
 	ExtensionReasonNameConflict      = "NameConflict"
 	ExtensionReasonInUse             = "InUse"
 	ExtensionReasonInvalidProfile    = "InvalidProfile"
+	ExtensionReasonUnsupportedBase   = "UnsupportedBase"
 )
 
 //+genclient
@@ -72,15 +74,16 @@ type OperatingSystemProfileExtension struct {
 type OperatingSystemProfileExtensionSpec struct {
 	// BaseRef is the OperatingSystemProfile to extend, in the namespace of the extension.
 	// OSM only acts on extensions in the namespace it manages its OSPs in.
+	// Only default OSPs created by OSM that carry the hook call sites can be extended.
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="baseRef is immutable"
-	// +kubebuilder:validation:XValidation:rule="self.name != ''",message="baseRef.name is required"
+	// +kubebuilder:validation:XValidation:rule="self.name in ['osp-amzn2', 'osp-flatcar', 'osp-rhel', 'osp-rockylinux', 'osp-ubuntu']",message="baseRef.name must be a default OSP: osp-amzn2, osp-flatcar, osp-rhel, osp-rockylinux or osp-ubuntu"
 	BaseRef corev1.LocalObjectReference `json:"baseRef"`
 
 	// Files are added to the given phase. A path that exists in the base is an error.
 	// +optional
 	// +listType=map
 	// +listMapKey=path
-	// +kubebuilder:validation:XValidation:rule="self.all(f, !(f.path in ['/usr/local/share/ca-certificates/custom.crt', '/etc/pki/ca-trust/source/anchors/custom.crt', '/etc/pki/ca-trust/source/whitelist/custom.crt', '/opt/bin/ospe-run', '/etc/systemd/system/kubelet.service.d/99-ospe-hooks.conf']) && !f.path.startsWith('/opt/ospe/'))",message="path is reserved for OSM"
+	// +kubebuilder:validation:XValidation:rule="self.all(f, !(f.path in ['/usr/local/share/ca-certificates/custom.crt', '/etc/pki/ca-trust/source/anchors/custom.crt', '/etc/ssl/certs/custom.pem', '/etc/pki/ca-trust/source/whitelist/custom.crt', '/opt/bin/ospe-run', '/etc/systemd/system/kubelet.service.d/99-ospe-hooks.conf']) && !f.path.startsWith('/opt/ospe/'))",message="path is reserved for OSM"
 	Files []ExtensionFile `json:"files,omitempty"`
 
 	// Units are added as systemd units to the given phase. A name that exists in the base is an error.
@@ -95,6 +98,7 @@ type OperatingSystemProfileExtensionSpec struct {
 }
 
 // ExtensionFile is a file added to one phase of the generated OSP.
+// +kubebuilder:validation:XValidation:rule="has(self.content) && has(self.content.inline)",message="content.inline is required"
 type ExtensionFile struct {
 	File `json:",inline"`
 
@@ -136,9 +140,10 @@ type Hooks struct {
 	// PostProvisioning runs once after the kubelet started, at the end of /opt/bin/setup.
 	// +optional
 	PostProvisioning *Hook `json:"postProvisioning,omitempty"`
-	// PreKubelet runs on every kubelet start, after the base's own ExecStartPre steps.
+	// PreKubelet runs on every kubelet start, after the base's own ExecStartPre steps. It counts against the
+	// kubelet's 90 s start timeout, so its timeout is capped at 30 s and failures are retried by systemd.
 	// +optional
-	// +kubebuilder:validation:XValidation:rule="!has(self.timeoutSeconds) || self.timeoutSeconds <= 60",message="preKubelet timeoutSeconds must be at most 60"
+	// +kubebuilder:validation:XValidation:rule="!has(self.timeoutSeconds) || self.timeoutSeconds <= 30",message="preKubelet timeoutSeconds must be at most 30"
 	PreKubelet *Hook `json:"preKubelet,omitempty"`
 }
 

@@ -1,0 +1,32 @@
+#!/bin/bash
+# ospe-run --point NAME: runs /opt/ospe/hooks/NAME under the OSPE hook contract.
+# OSM writes timeout, run-once, backoff cap and the watched script into the hook header.
+set -uo pipefail
+point=${2:?usage: ospe-run --point NAME}
+hook_file=/opt/ospe/hooks/$point
+state_prefix=/var/lib/ospe/$point
+[ -f "$hook_file" ] || exit 0
+# header KEY DEFAULT: value of "# ospe-KEY=" between the shebang and the set line, never from the commands
+header() { local value; value=$(sed -n "2,/^set /s/^# ospe-$1=//p" "$hook_file" | head -n 1); echo "${value:-$2}"; }
+timeout_seconds=$(header timeout 300)
+run_once=$(header run-once true)
+backoff_cap=$(header backoff-cap 300)
+watched_script=$(header watch "")
+[ "$run_once" = true ] && [ -e "$state_prefix.done" ] && exit 0
+mkdir -p /var/lib/ospe
+failures=$(cat "$state_prefix.failures" 2>/dev/null || echo 0)
+backoff=$(( 5*failures*failures ))
+[ "$failures" -gt 0 ] && sleep $(( backoff < backoff_cap ? backoff : backoff_cap ))
+script_checksum() { [ -z "$watched_script" ] || sha256sum "$watched_script"; }
+checksum_before=$(script_checksum)
+timeout "$timeout_seconds" bash "$hook_file"; exit_code=$?
+if [ "$exit_code" -eq 0 ]; then
+  [ "$run_once" = true ] && touch "$state_prefix.done"; rm -f "$state_prefix.failures"
+  [ "$(script_checksum)" = "$checksum_before" ] && exit 0
+  # bash keeps reading the old script; supervise.sh reruns the new one
+  echo "ospe: hook $point changed $watched_script, restarting"; exit 1
+fi
+echo $((failures+1)) > "$state_prefix.failures"
+message="ospe: hook $point failed (failure $((failures+1)), exit $exit_code)"
+echo "$message"; { echo "$message" > /dev/console; } 2>/dev/null
+exit 1
