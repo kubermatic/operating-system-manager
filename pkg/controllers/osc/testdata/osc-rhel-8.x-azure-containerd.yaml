@@ -272,7 +272,7 @@ spec:
             yum install -y yum-utils
             yum-config-manager --add-repo=https://download.docker.com/linux/rhel/docker-ce.repo
 
-            yum install -y containerd.io-2.2* yum-plugin-versionlock
+            yum install -y containerd.io-2.3* yum-plugin-versionlock
             yum versionlock add containerd.io
 
             systemctl daemon-reload
