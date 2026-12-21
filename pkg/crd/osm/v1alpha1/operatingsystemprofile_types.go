@@ -26,6 +26,13 @@ const (
 
 	// OperatingSystemProfileKindName represents "Kind" defined in Kubernetes
 	OperatingSystemProfileKindName = "OperatingSystemProfile"
+
+	// DefaultOSPLabel marks the default OSPs that OSM creates from the profiles shipped in its binary.
+	DefaultOSPLabel = "operatingsystemmanager.k8c.io/default-osp"
+
+	// GeneratedOSPNamePrefix starts the name of every OSP generated from an OperatingSystemProfileExtension.
+	// The OSP webhook reserves it for those OSPs.
+	GeneratedOSPNamePrefix = "ospe-"
 )
 
 //+genclient

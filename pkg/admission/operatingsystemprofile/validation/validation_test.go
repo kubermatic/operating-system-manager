@@ -29,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/serializer/json"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
@@ -51,6 +52,22 @@ func TestHandle(t *testing.T) {
 
 	osp.Spec.Version = "fake"
 	ospRawValidUpdate := ospToRawExt(osp)
+
+	reserved := getOperatingSystemProfile()
+	reserved.Name = osmv1alpha1.GeneratedOSPNamePrefix + "corp"
+	ospRawReservedName := ospToRawExt(reserved)
+
+	reserved.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: osmv1alpha1.SchemeGroupVersion.String(),
+		Kind:       osmv1alpha1.OperatingSystemProfileExtensionKindName,
+		Name:       "corp",
+		UID:        "ospe-uid",
+		Controller: ptr.To(true),
+	}}
+	ospRawGenerated := ospToRawExt(reserved)
+
+	reserved.OwnerReferences[0].Kind = "ConfigMap"
+	ospRawWrongOwner := ospToRawExt(reserved)
 
 	tests := []struct {
 		name        string
@@ -87,6 +104,54 @@ func TestHandle(t *testing.T) {
 				},
 			},
 			wantAllowed: true,
+		},
+		{
+			name: "Create osp with reserved prefix rejected",
+			req: webhook.AdmissionRequest{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+					RequestKind: &metav1.GroupVersionKind{
+						Group:   osmv1alpha1.GroupName,
+						Version: osmv1alpha1.GroupVersion,
+						Kind:    "OperatingSystemProfile",
+					},
+					Name:   "ospe-corp",
+					Object: ospRawReservedName,
+				},
+			},
+			wantAllowed: false,
+		},
+		{
+			name: "Create generated osp owned by an extension allowed",
+			req: webhook.AdmissionRequest{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+					RequestKind: &metav1.GroupVersionKind{
+						Group:   osmv1alpha1.GroupName,
+						Version: osmv1alpha1.GroupVersion,
+						Kind:    "OperatingSystemProfile",
+					},
+					Name:   "ospe-corp",
+					Object: ospRawGenerated,
+				},
+			},
+			wantAllowed: true,
+		},
+		{
+			name: "Create osp with reserved prefix and foreign owner rejected",
+			req: webhook.AdmissionRequest{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: admissionv1.Create,
+					RequestKind: &metav1.GroupVersionKind{
+						Group:   osmv1alpha1.GroupName,
+						Version: osmv1alpha1.GroupVersion,
+						Kind:    "OperatingSystemProfile",
+					},
+					Name:   "ospe-corp",
+					Object: ospRawWrongOwner,
+				},
+			},
+			wantAllowed: false,
 		},
 		{
 			name: "Update osp rejected",

@@ -162,6 +162,9 @@ rules:
     resources:
       - operatingsystemprofiles
       - operatingsystemconfigs
+      - operatingsystemprofileextensions
+      - operatingsystemprofileextensions/status
+      - operatingsystemprofileextensions/finalizers
     verbs:
       - "*"
   - apiGroups:
@@ -185,6 +188,13 @@ rules:
       - list
       - get
       - watch
+  # The OSPE controller skips its in-use check when OSM's namespace is being deleted.
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

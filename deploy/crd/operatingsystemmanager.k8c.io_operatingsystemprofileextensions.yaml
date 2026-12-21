@@ -1,0 +1,449 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: operatingsystemprofileextensions.operatingsystemmanager.k8c.io
+spec:
+  group: operatingsystemmanager.k8c.io
+  names:
+    kind: OperatingSystemProfileExtension
+    listKind: OperatingSystemProfileExtensionList
+    plural: operatingsystemprofileextensions
+    shortNames:
+    - ospe
+    singular: operatingsystemprofileextension
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.baseRef.name
+      name: BASE
+      type: string
+    - jsonPath: .status.generatedProfile
+      name: GENERATED
+      type: string
+    - jsonPath: .status.generatedVersion
+      name: VERSION
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: READY
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: AGE
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          OperatingSystemProfileExtension adds files, units and hooks to a base OperatingSystemProfile.
+          OSM generates the OperatingSystemProfile ospe-<name> in the same namespace from the base and the extension.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: OperatingSystemProfileExtensionSpec is the desired content
+              added to the base OSP.
+            properties:
+              baseRef:
+                description: |-
+                  BaseRef is the OperatingSystemProfile to extend, in the namespace of the extension.
+                  OSM only acts on extensions in the namespace it manages its OSPs in.
+                  Only default OSPs created by OSM that carry the hook call sites can be extended.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
+                x-kubernetes-validations:
+                - message: baseRef is immutable
+                  rule: self == oldSelf
+                - message: 'baseRef.name must be a default OSP: osp-amzn2, osp-flatcar,
+                    osp-rhel, osp-rockylinux or osp-ubuntu'
+                  rule: self.name in ['osp-amzn2', 'osp-flatcar', 'osp-rhel', 'osp-rockylinux',
+                    'osp-ubuntu']
+              files:
+                description: Files are added to the given phase. A path that exists
+                  in the base is an error.
+                items:
+                  description: ExtensionFile is a file added to one phase of the generated
+                    OSP.
+                  properties:
+                    content:
+                      description: Content describe the file's content.
+                      properties:
+                        inline:
+                          description: Inline is a struct that contains information
+                            about the inlined data.
+                          properties:
+                            data:
+                              description: Data is the file's data.
+                              type: string
+                            encoding:
+                              description: Encoding is the file's encoding (e.g. base64).
+                              type: string
+                          required:
+                          - data
+                          type: object
+                      type: object
+                    path:
+                      description: Path is the path of the file system where the file
+                        should get written to.
+                      type: string
+                    permissions:
+                      default: 644
+                      description: |-
+                        Permissions describes with which permissions the file should get written to the file system.
+                        Should be in decimal base and without any leading zeroes.
+                      format: int32
+                      type: integer
+                    phase:
+                      default: provisioning
+                      description: Phase selects bootstrapConfig or provisioningConfig
+                        of the generated OSP.
+                      enum:
+                      - bootstrap
+                      - provisioning
+                      type: string
+                  required:
+                  - content
+                  - path
+                  type: object
+                  x-kubernetes-validations:
+                  - message: content.inline is required
+                    rule: has(self.content) && has(self.content.inline)
+                type: array
+                x-kubernetes-list-map-keys:
+                - path
+                x-kubernetes-list-type: map
+                x-kubernetes-validations:
+                - message: path is reserved for OSM
+                  rule: self.all(f, !(f.path in ['/usr/local/share/ca-certificates/custom.crt',
+                    '/etc/pki/ca-trust/source/anchors/custom.crt', '/etc/ssl/certs/custom.pem',
+                    '/etc/pki/ca-trust/source/whitelist/custom.crt', '/opt/bin/ospe-run',
+                    '/etc/systemd/system/kubelet.service.d/99-ospe-hooks.conf']) &&
+                    !f.path.startsWith('/opt/ospe/'))
+              hooks:
+                description: Hooks run commands at fixed points of the node's first
+                  boot, and on every kubelet start.
+                properties:
+                  afterContainerRuntime:
+                    description: AfterContainerRuntime runs once after the container
+                      runtime is running.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                  afterPackages:
+                    description: AfterPackages runs once after the OS packages are
+                      installed.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                  beforeKubeletStart:
+                    description: BeforeKubeletStart runs once right before the kubelet
+                      is enabled and started.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                  postProvisioning:
+                    description: PostProvisioning runs once after the kubelet started,
+                      at the end of /opt/bin/setup.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                  preBootstrap:
+                    description: PreBootstrap runs once in /opt/bin/bootstrap, right
+                      after the proxy step.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                  preKubelet:
+                    description: |-
+                      PreKubelet runs on every kubelet start, after the base's own ExecStartPre steps. It counts against the
+                      kubelet's 90 s start timeout, so its timeout is capped at 30 s and failures are retried by systemd.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                    x-kubernetes-validations:
+                    - message: preKubelet timeoutSeconds must be at most 30
+                      rule: '!has(self.timeoutSeconds) || self.timeoutSeconds <= 30'
+                  preProvisioning:
+                    description: PreProvisioning runs once at the start of /opt/bin/setup.
+                    properties:
+                      commands:
+                        description: Commands are the lines of the hook script.
+                        items:
+                          type: string
+                        minItems: 1
+                        type: array
+                      timeoutSeconds:
+                        description: |-
+                          TimeoutSeconds bounds the hook. Default 300 (max 3600); for preKubelet default 10 (max 30).
+                          Defaults are applied when rendering, because they differ per hook point.
+                        format: int32
+                        maximum: 3600
+                        minimum: 1
+                        type: integer
+                    required:
+                    - commands
+                    type: object
+                type: object
+              units:
+                description: Units are added as systemd units to the given phase.
+                  A name that exists in the base is an error.
+                items:
+                  description: ExtensionUnit is a systemd unit added to one phase
+                    of the generated OSP.
+                  properties:
+                    content:
+                      description: Content is the unit's content.
+                      type: string
+                    dropIns:
+                      description: DropIns is a list of drop_ins for this unit.
+                      items:
+                        description: DropIn is a drop-in configuration for a systemd
+                          unit.
+                        properties:
+                          content:
+                            description: Content is the content of the drop-in.
+                            type: string
+                          name:
+                            description: Name is the name of the drop-in.
+                            type: string
+                        required:
+                        - content
+                        - name
+                        type: object
+                      type: array
+                    enable:
+                      description: Enable describes whether the unit is enabled or
+                        not.
+                      type: boolean
+                    mask:
+                      description: Mask describes whether the unit is masked or not.
+                      type: boolean
+                    name:
+                      description: Name is the name of a unit.
+                      type: string
+                    phase:
+                      default: provisioning
+                      description: Phase selects bootstrapConfig or provisioningConfig
+                        of the generated OSP.
+                      enum:
+                      - bootstrap
+                      - provisioning
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - baseRef
+            type: object
+          status:
+            description: OperatingSystemProfileExtensionStatus is the observed state
+              of the generated OSP.
+            properties:
+              baseVersion:
+                description: BaseVersion is the spec.version of the base OSP the generated
+                  OSP was rendered from.
+                type: string
+              conditions:
+                description: Conditions holds the Ready condition.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              generatedProfile:
+                description: GeneratedProfile is the name of the generated OSP.
+                type: string
+              generatedVersion:
+                description: GeneratedVersion is the spec.version of the generated
+                  OSP.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the extension generation the status
+                  reflects.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: name must be at most 58 characters so that the generated OSP name
+            ospe-<name> fits 63
+          rule: size(self.metadata.name) <= 58
+    served: true
+    storage: true
+    subresources:
+      status: {}

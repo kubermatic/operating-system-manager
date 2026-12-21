@@ -32,7 +32,9 @@ spec:
             true\n  rm -f /etc/environment\n  mv /etc/.environment.new /etc/environment\n
             \ chmod 644 /etc/environment\nfi\ncat <<EOF | tee -a /etc/environment\nHTTP_PROXY=http://test-http-proxy.com\nhttp_proxy=http://test-http-proxy.com\nHTTPS_PROXY=http://test-http-proxy.com\nhttps_proxy=http://test-http-proxy.com\nEOF\ncat
             <<EOF | tee -a /etc/environment\nNO_PROXY=http://test-no-proxy.com\nno_proxy=http://test-no-proxy.com\nEOF\n\nsource
-            /etc/environment\n\ncurl -s -k -v --header 'Authorization: Bearer top-secret'\thttps://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/flatcar-aws-containerd-kube-system-provisioning-config
+            /etc/environment\n\nif [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run
+            --point preBootstrap; fi\n\ncurl -s -k -v --header 'Authorization: Bearer
+            top-secret'\thttps://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/flatcar-aws-containerd-kube-system-provisioning-config
             | jq '.data[\"cloud-config\"]' -r| base64 -d > /usr/share/oem/config.ign\n\ntouch
             /boot/flatcar/first_boot\nsystemctl disable bootstrap.service\nrm /etc/systemd/system/bootstrap.service\nrm
             /etc/machine-id\nreboot\n"
@@ -176,6 +178,9 @@ spec:
           data: |
             #!/bin/bash
             set -xeuo pipefail
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point preProvisioning; fi
+
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterPackages; fi
             cat << EOF | tee /etc/polkit-1/rules.d/60-noreboot_norestart.rules
             polkit.addRule(function(action, subject) {
               if (action.id == "org.freedesktop.login1.reboot" ||
@@ -200,6 +205,8 @@ spec:
             systemctl stop docker
             systemctl disable docker
             systemctl restart containerd
+
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point afterContainerRuntime; fi
 
             # Override hostname if /etc/machine-name exists
             if [ -x "$(command -v hostnamectl)" ] && [ -s /etc/machine-name ]; then
@@ -275,8 +282,10 @@ spec:
             /opt/bin/setup_net_env.sh
             curl -s -k -v --header 'Authorization: Bearer top-secret' https://foo.bar:6443/api/v1/namespaces/cloud-init-settings/secrets/kube-system-flatcar-aws-containerd-kubelet-bootstrap-config | jq '.data["kubeconfig"]' -r| base64 -d > /etc/kubernetes/bootstrap-kubelet.conf
 
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point beforeKubeletStart; fi
             systemctl enable --now kubelet
             systemctl enable --now kubelet-healthcheck.timer
+            if [ -x /opt/bin/ospe-run ]; then /opt/bin/ospe-run --point postProvisioning; fi
             systemctl disable setup.service
       path: /opt/bin/setup
       permissions: 755
